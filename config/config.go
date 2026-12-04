@@ -1052,6 +1052,9 @@ func (c *Config) Validate(skips ...SkipValidation) error {
 			default:
 				errs = append(errs, fmt.Sprintf("invalid kube.podInformer.mode: %q, must be \"kubelet\" or \"apiserver\"", c.Kube.PodInformer.Mode))
 			}
+			if c.Kube.PodInformer.PollInterval < 0 {
+				errs = append(errs, fmt.Sprintf("invalid kube.podInformer.pollInterval: %s can't be negative", c.Kube.PodInformer.PollInterval))
+			}
 		}
 	}
 	// Experimental Platform validation

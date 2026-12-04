@@ -337,6 +337,19 @@ func TestInvalidConfigurationValues(t *testing.T) {
 			},
 		},
 		error: `invalid kube.podInformer.mode: "invalid"`,
+	}, {
+		name: "negative podInformer pollInterval",
+		config: &Config{
+			Kube: Kube{
+				Enabled: ptr.To(true),
+				Node:    "test-node",
+				PodInformer: PodInformer{
+					Mode:         "kubelet",
+					PollInterval: -1 * time.Second,
+				},
+			},
+		},
+		error: "invalid kube.podInformer.pollInterval: -1s can't be negative",
 	}}
 
 	// test yaml marshall
@@ -910,6 +923,21 @@ kube:
 		_, err := Load(reader)
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid kube.podInformer.mode")
+	})
+
+	t.Run("yaml-config-podInformer-negative-pollInterval", func(t *testing.T) {
+		yamlData := `
+kube:
+  enabled: true
+  nodeName: test-node
+  podInformer:
+    mode: kubelet
+    pollInterval: -15s
+`
+		reader := strings.NewReader(yamlData)
+		_, err := Load(reader)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid kube.podInformer.pollInterval")
 	})
 
 }
