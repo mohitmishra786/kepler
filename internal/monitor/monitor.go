@@ -195,6 +195,22 @@ func (pm *PowerMonitor) ZoneNames() []string {
 }
 
 func (pm *PowerMonitor) Snapshot() (*Snapshot, error) {
+	snapshot, err := pm.PeekSnapshot()
+	if err != nil {
+		return nil, err
+	}
+
+	// mark snapshot as exported so that the terminated processes are cleared
+	// in the next collection
+	pm.exported.Store(true)
+
+	return snapshot, nil
+}
+
+// PeekSnapshot returns the current power data like Snapshot, but does not mark
+// it as exported, so terminated workloads are kept for the next Snapshot call.
+// It is for readers that do not export terminated workloads.
+func (pm *PowerMonitor) PeekSnapshot() (*Snapshot, error) {
 	if err := pm.ensureFreshData(); err != nil {
 		return nil, err
 	}
@@ -203,10 +219,6 @@ func (pm *PowerMonitor) Snapshot() (*Snapshot, error) {
 	if snapshot == nil {
 		return nil, fmt.Errorf("failed to get snapshot")
 	}
-
-	// mark snapshot as exported so that the terminated processes are cleared
-	// in the next collection
-	pm.exported.Store(true)
 
 	return snapshot.Clone(), nil
 }

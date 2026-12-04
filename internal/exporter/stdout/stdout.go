@@ -21,8 +21,15 @@ type (
 	Initializer = service.Initializer
 	Runner      = service.Runner
 	Shutdowner  = service.Shutdowner
-	Monitor     = monitor.Service
 )
+
+// Monitor provides the power data written by the exporter.
+type Monitor interface {
+	// PeekSnapshot returns the current power data without marking it as
+	// exported. The exporter writes node power only, so terminated workloads
+	// must be kept for the exporters that report them.
+	PeekSnapshot() (*monitor.Snapshot, error)
+}
 
 // Exporter exports power data to stdout
 type Exporter struct {
@@ -103,7 +110,7 @@ func (e *Exporter) Run(ctx context.Context) error {
 	for {
 		select {
 		case now := <-e.ticker.C:
-			snapshot, err := e.monitor.Snapshot()
+			snapshot, err := e.monitor.PeekSnapshot()
 			if err != nil {
 				// a failed snapshot may be transient; skip this tick instead of
 				// returning, which would stop all other services in the run group

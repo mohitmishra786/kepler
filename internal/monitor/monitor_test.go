@@ -1197,6 +1197,83 @@ func TestTerminatedWorkloadsClearedAfterSnapshot(t *testing.T) {
 	mockMeter.AssertExpectations(t)
 }
 
+// TestTerminatedWorkloadsKeptAfterPeekSnapshot validates that PeekSnapshot
+// does not mark the snapshot as exported, so terminated workloads are kept
+// until Snapshot is called.
+func TestTerminatedWorkloadsKeptAfterPeekSnapshot(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	fakeClock := testingclock.NewFakeClock(time.Now())
+
+	zones := CreateTestZones()
+	mockMeter := &MockCPUPowerMeter{}
+	mockMeter.On("Zones").Return(zones, nil)
+	mockMeter.On("PrimaryEnergyZone").Return(zones[0], nil)
+
+	tr := CreateTestResources()
+	resourceInformer := &MockResourceInformer{}
+	resourceInformer.SetExpectations(t, tr)
+	resourceInformer.On("Refresh").Return(nil)
+
+	monitor := &PowerMonitor{
+		logger:        logger,
+		cpu:           mockMeter,
+		clock:         fakeClock,
+		resources:     resourceInformer,
+		maxTerminated: 500,
+	}
+	require.NoError(t, monitor.Init())
+	require.NoError(t, monitor.refreshSnapshot())
+
+	// process 456 terminates
+	fakeClock.Step(5 * time.Second)
+	trWithTerminated := &TestResource{
+		Node: tr.Node,
+		Processes: &resource.Processes{
+			Running: map[int]*resource.Process{
+				123: tr.Processes.Running[123],
+				789: tr.Processes.Running[789],
+			},
+			Terminated: map[int]*resource.Process{
+				456: tr.Processes.Running[456],
+			},
+		},
+		Containers:      tr.Containers,
+		VirtualMachines: tr.VirtualMachines,
+		Pods:            tr.Pods,
+	}
+	resourceInformer.ExpectedCalls = nil
+	resourceInformer.SetExpectations(t, trWithTerminated)
+	resourceInformer.On("Refresh").Return(nil)
+	require.NoError(t, monitor.refreshSnapshot())
+
+	peeked, err := monitor.PeekSnapshot()
+	require.NoError(t, err)
+	assert.Contains(t, peeked.TerminatedProcesses, "456:0")
+	assert.False(t, monitor.exported.Load(), "PeekSnapshot must not mark the snapshot as exported")
+
+	// the next collection keeps the terminated process for Snapshot
+	fakeClock.Step(5 * time.Second)
+	trNoNewTerminations := &TestResource{
+		Node: tr.Node,
+		Processes: &resource.Processes{
+			Running:    trWithTerminated.Processes.Running,
+			Terminated: map[int]*resource.Process{},
+		},
+		Containers:      tr.Containers,
+		VirtualMachines: tr.VirtualMachines,
+		Pods:            tr.Pods,
+	}
+	resourceInformer.ExpectedCalls = nil
+	resourceInformer.SetExpectations(t, trNoNewTerminations)
+	resourceInformer.On("Refresh").Return(nil)
+	require.NoError(t, monitor.refreshSnapshot())
+
+	exported, err := monitor.Snapshot()
+	require.NoError(t, err)
+	assert.Contains(t, exported.TerminatedProcesses, "456:0", "terminated process must survive a PeekSnapshot call")
+	assert.True(t, monitor.exported.Load())
+}
+
 // TestSnapshotFreshnessAndCloning validates that:
 // 1. When data is fresh, Snapshot() returns a copy of the existing snapshot without triggering new calculations
 // 2. When data is stale, Snapshot() triggers new calculations and returns a copy of the updated snapshot

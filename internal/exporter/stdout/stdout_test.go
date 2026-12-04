@@ -46,7 +46,7 @@ func (m *MockMonitor) Name() string {
 	return args.String(0)
 }
 
-func (m *MockMonitor) Snapshot() (*monitor.Snapshot, error) {
+func (m *MockMonitor) PeekSnapshot() (*monitor.Snapshot, error) {
 	args := m.Called()
 	if s := args.Get(0); s != nil {
 		return s.(*monitor.Snapshot), args.Error(1)
@@ -113,7 +113,7 @@ func (dwc *dummyWriteCloser) Close() error {
 func TestExporter_InitRunShotdown(t *testing.T) {
 	t.Run("starts successfully", func(t *testing.T) {
 		mockMonitor := &MockMonitor{}
-		mockMonitor.On("Snapshot").Return(&monitor.Snapshot{Node: getTestNodeData()}, nil)
+		mockMonitor.On("PeekSnapshot").Return(&monitor.Snapshot{Node: getTestNodeData()}, nil)
 		out := &dummyWriteCloser{&bytes.Buffer{}}
 		exporter := NewExporter(mockMonitor, WithOutput(out), WithInterval(100*time.Millisecond))
 		err := exporter.Init()
@@ -154,8 +154,8 @@ func (b *syncBuffer) Close() error {
 
 func TestExporter_RunContinuesAfterSnapshotError(t *testing.T) {
 	mockMonitor := &MockMonitor{}
-	mockMonitor.On("Snapshot").Return(nil, errors.New("snapshot failed")).Once()
-	mockMonitor.On("Snapshot").Return(getTestNodeSnapshot(), nil)
+	mockMonitor.On("PeekSnapshot").Return(nil, errors.New("snapshot failed")).Once()
+	mockMonitor.On("PeekSnapshot").Return(getTestNodeSnapshot(), nil)
 
 	out := &syncBuffer{}
 	exporter := NewExporter(mockMonitor, WithOutput(out), WithInterval(10*time.Millisecond))
